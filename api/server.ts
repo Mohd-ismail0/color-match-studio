@@ -7,6 +7,7 @@ import {
   errorBody,
 } from './errors';
 import { CalibrationStore } from './store';
+import { isStateless } from './nullStore';
 import {
   StoreError,
   type CalibrationStoreAdapter,
@@ -320,6 +321,17 @@ export function colorApi(key: string, options: ColorApiOptions = {}): ColorApiSe
       // Readiness: proves the durable store answers, unlike /health which must
       // stay responsive while image work is in flight.
       if (req.method === 'GET' && (pathname === '/ready' || pathname === '/health/ready')) {
+        // Stateless mode has no store to prove: readiness means the API and its
+        // image engine answer, and says so instead of implying a DB check.
+        if (isStateless(store)) {
+          sendJson(res, 200, {
+            status: 'ready',
+            backend: 'none',
+            persistence: 'disabled',
+            uptimeMs: Date.now() - startedAt,
+          });
+          return;
+        }
         try {
           await store.ping();
           sendJson(res, 200, {
@@ -388,6 +400,17 @@ export function colorApi(key: string, options: ColorApiOptions = {}): ColorApiSe
       // so exposing the browser tool never advertises the admin surface.
       if (!isManagementHost(req)) {
         throw new ApiError(404, 'NOT_FOUND', 'Unknown route');
+      }
+
+      // Nothing is stored in this deployment, so the bearer-key calibration
+      // routes report why (501) instead of failing as a store outage (503).
+      // The stateless /v1/public/* routes above remain fully available.
+      if (isStateless(store)) {
+        throw new ApiError(
+          501,
+          'PERSISTENCE_DISABLED',
+          'This deployment is stateless: no calibration profiles are stored. Pass a browser-computed colour code to /v1/public/preset or /v1/public/correct instead.'
+        );
       }
 
       const ip = clientIp(req);

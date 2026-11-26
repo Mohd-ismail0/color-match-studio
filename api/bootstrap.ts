@@ -1,9 +1,11 @@
 import { CalibrationStore } from './store';
 import type { CalibrationStoreAdapter } from './storeContract';
+import { nullStore } from './nullStore';
 import { pgSettingsFromEnv } from './pg/config';
 import { openPgStore } from './pg/pgStore';
 
-export type DbBackend = 'postgres' | 'sqlite';
+/** `none` = stateless: colour codes carry the calibration, no database at all. */
+export type DbBackend = 'none' | 'postgres' | 'sqlite';
 export type MigrationMode = 'verify' | 'apply';
 
 /** Loopback by default; containers must opt into 0.0.0.0 explicitly. */
@@ -36,9 +38,12 @@ export function resolveDbBackend(env: NodeJS.ProcessEnv = process.env): DbBacken
   if (raw === undefined || raw === '') {
     return env.DATABASE_URL && env.DATABASE_URL.trim() !== '' ? 'postgres' : 'sqlite';
   }
+  // Explicit wins over DATABASE_URL: a stateless deployment keeps the
+  // connection string in its history without ever opening it.
+  if (raw === 'none') return 'none';
   if (raw === 'postgres' || raw === 'postgresql') return 'postgres';
   if (raw === 'sqlite') return 'sqlite';
-  throw new Error("COLOR_DB_BACKEND must be 'postgres' or 'sqlite'");
+  throw new Error("COLOR_DB_BACKEND must be 'none', 'postgres' or 'sqlite'");
 }
 
 export function resolveMigrationMode(env: NodeJS.ProcessEnv = process.env): MigrationMode {
@@ -54,14 +59,24 @@ export interface OpenedStore {
 }
 
 /**
- * Open the durable store for this process. PostgreSQL is the deployed backend;
- * SQLite remains a local-development convenience and is refused under
- * NODE_ENV=production unless explicitly allowed for a throwaway run.
+ * Open the durable store for this process.
+ *
+ * Three modes, chosen by `COLOR_DB_BACKEND`:
+ *   none     — stateless. No database is contacted at all; the calibration
+ *              lives in the colour code the browser computes. This is the
+ *              deployed topology for the public Colour API.
+ *   postgres — durable profiles/revisions (DATABASE_URL).
+ *   sqlite   — local development only; refused under NODE_ENV=production
+ *              unless explicitly allowed for a throwaway run.
  */
 export async function openStoreFromEnvironment(
   env: NodeJS.ProcessEnv = process.env
 ): Promise<OpenedStore> {
   const backend = resolveDbBackend(env);
+
+  if (backend === 'none') {
+    return { store: nullStore(), backend };
+  }
 
   if (backend === 'postgres') {
     const settings = pgSettingsFromEnv(env);
@@ -74,7 +89,7 @@ export async function openStoreFromEnvironment(
 
   if (env.NODE_ENV === 'production' && env.COLOR_DB_ALLOW_SQLITE !== '1') {
     throw new Error(
-      'Refusing to start the SQLite dev store with NODE_ENV=production. Provide DATABASE_URL (PostgreSQL); set COLOR_DB_ALLOW_SQLITE=1 only for a throwaway run.'
+      'Refusing to start the SQLite dev store with NODE_ENV=production. Set COLOR_DB_BACKEND=none for the stateless colour-code topology, or DATABASE_URL (PostgreSQL) for durable profiles; COLOR_DB_ALLOW_SQLITE=1 only for a throwaway run.'
     );
   }
   return { store: new CalibrationStore(env.COLOR_DB_PATH), backend };

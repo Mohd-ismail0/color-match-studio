@@ -79,7 +79,8 @@ export interface StoreWriteOptions {
  * presents the same shape instead of a second, synchronous interface.
  */
 export interface CalibrationStoreAdapter {
-  readonly kind: 'sqlite' | 'postgres';
+  /** `none` = stateless deployment; colour codes carry their own calibration. */
+  readonly kind: 'none' | 'sqlite' | 'postgres';
   /** Non-secret description for startup logs (path or schema, never a URL). */
   readonly description: string;
   createProfile(

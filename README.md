@@ -3,7 +3,7 @@
 ColorFix is a browser-based colour calibration and batch correction tool for
 product photos. Use a reference colour card to build a correction matrix, save
 versioned calibration presets, and apply a selected revision to large batches of
-images in the browser. An optional loopback API stores durable calibration
+images in the browser. An optional API serves durable calibration
 profiles for workflow use.
 
 ## Features
@@ -32,8 +32,9 @@ profiles for workflow use.
 - Tailwind CSS + shadcn/ui
 - TanStack Query
 - JSZip for bulk downloads
-- Node.js API (`api/`) with PostgreSQL in deployment (`node:sqlite` for local
-  development), worker-thread image jobs, `sharp`
+- Node.js API (`api/`) that runs stateless by default — no database, because
+  the browser-computed colour code carries the calibration — with optional
+  PostgreSQL profile storage, worker-thread image jobs, `sharp`
 
 ## Getting started
 
@@ -85,14 +86,15 @@ src/
   types/             Shared TypeScript types
 api/
   server.ts          HTTP routes, auth, body limits, protocol safety
-  storeContract.ts   Storage interface shared by both backends
+  storeContract.ts   Storage interface shared by the backends
   store.ts           SQLite dev store (immutable revisions)
+  nullStore.ts       Stateless adapter (no database; colour codes self-describe)
   pg/pgStore.ts      PostgreSQL adapter (pool, transactions, idempotency)
   pg/migrate.ts      Transactional migrations + boot-time schema verification
   migrations/        Checked-in SQL schema
   workerPool.ts      Worker isolation, queue, deadlines
   imagePipeline.ts/sharp decode → shared LUT → PNG
-Dockerfile           Stateless API image (pinned Node, PostgreSQL only)
+Dockerfile           Stateless API image (pinned Node, no database required)
 ```
 
 ## Colour and fidelity contract

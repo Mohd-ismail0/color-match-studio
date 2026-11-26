@@ -66,7 +66,10 @@ which is exactly the drift this format exists to prevent.
 ## Endpoints
 
 Both are public and stateless. Stored-calibration routes under `/v1/calibrations`
-keep the bearer key and stay private.
+keep the bearer key and stay private. When the server boots with
+`COLOR_DB_BACKEND=none` — the image default — those stored routes answer
+`501 PERSISTENCE_DISABLED` because nothing is kept, while the two public routes
+below are unaffected.
 
 ### `POST /v1/public/preset`
 
@@ -212,6 +215,7 @@ public hostname, and the router would not deliver a spoofed value to this servic
 
 ```bash
 npx vitest run api/public.test.ts   # codes, routes, limits, proxying
+npx vitest run api/stateless.test.ts  # database-free boot, readiness, 501 gate
 npx vitest run api/webSurface.test.ts  # static serving + host gating
 npx vitest run                     # full suite
 npm run typecheck && npm run build

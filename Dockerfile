@@ -1,7 +1,11 @@
 # Color Match Studio: calibration API + the browser tool it serves.
 #
-# Production topology: stateless API container, durable state in the shared
-# PostgreSQL instance (dedicated database/user). There is no SQLite volume here:
+# Production topology: fully stateless container. The browser computes the
+# calibration reference code from the photographed reference card, and that code
+# carries the calibration itself — /v1/public/preset and /v1/public/correct
+# re-derive and re-verify the matrix from its embedded evidence. No database is
+# opened at startup. Durable profiles/revisions remain available by setting
+# COLOR_DB_BACKEND=postgres with DATABASE_URL; there is no SQLite volume here,
 # the container filesystem is disposable.
 #
 # Node is pinned to the version the API is developed and tested against
@@ -32,8 +36,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
 ENV NODE_ENV=production \
     PORT=8081 \
     COLOR_API_HOST=0.0.0.0 \
-    COLOR_DB_BACKEND=postgres \
-    COLOR_DB_MIGRATE=verify \
+    COLOR_DB_BACKEND=none \
     COLOR_API_WEB_ROOT=/app/web
 
 WORKDIR /app
@@ -55,7 +58,8 @@ WORKDIR /app/api
 EXPOSE 8081
 
 # Liveness only: /health must answer while image work is in flight. Readiness
-# (/ready) additionally proves the PostgreSQL store answers.
+# (/ready) additionally proves the configured store answers; in the stateless
+# default it reports persistence=disabled and only needs the API itself.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||8081)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 

@@ -1,10 +1,22 @@
 # Private calibration + correction API
 
-Loopback-only HTTP API for durable, versioned colour-calibration profiles and
-image correction by explicit revision. It shares the exact engine used by the
-browser (`src/lib/colorCorrection.ts`), so a revision saved from the UI and a
-revision replayed through the API use the same fit and the same quantised LUT
-encoding.
+HTTP API for colour-calibration profiles and image correction. It shares the
+exact engine used by the browser (`src/lib/colorCorrection.ts`), so a revision
+saved from the UI and a revision replayed through the API use the same fit and
+the same quantised LUT encoding.
+
+## Deployment modes
+
+- **stateless — `COLOR_DB_BACKEND=none` (the image default).** No database is
+  opened at all. The browser computes the calibration reference code from the
+  photographed reference card, and `/v1/public/preset` plus
+  `/v1/public/correct` re-derive and verify the correction from the evidence
+  embedded in that code. The bearer-key `/v1/calibrations*` routes answer
+  `501 PERSISTENCE_DISABLED`.
+- **durable — `COLOR_DB_BACKEND=postgres`.** Adds versioned profiles replayed by
+  explicit revision behind the bearer key, with the same public routes.
+
+SQLite remains a local-development convenience only.
 
 ## Run
 
@@ -20,7 +32,11 @@ npx tsx api/main.ts
 
 - The API key is never logged or committed. It must be ≥32 characters, contain
   at least 8 distinct characters and not be a single repeated character.
-- With no `DATABASE_URL`, the backend is SQLite. The path defaults to
+- `COLOR_DB_BACKEND` selects the mode explicitly (`none`, `postgres`, `sqlite`)
+  and wins over `DATABASE_URL`, so a stateless deployment can keep an old
+  connection string in its environment without ever opening it. With the
+  variable unset, the backend is `postgres` if `DATABASE_URL` exists, else
+  SQLite. The path defaults to
   `~/.local/state/color-match-studio/calibrations.sqlite`; a path inside the
   repository is refused (override only for throwaway local work with
   `COLOR_DB_ALLOW_REPO=1`). SQLite is refused under `NODE_ENV=production`
@@ -46,10 +62,11 @@ npx tsx api/main.ts
 ```
 
 `api/.env.example` is the full template. The `Dockerfile` builds the stateless
-API image (pinned `node:22.23.1-bookworm-slim`, only `api/package.json`
-runtime dependencies, no SQLite volume). It sets `COLOR_API_HOST=0.0.0.0`,
-`COLOR_DB_BACKEND=postgres` and `COLOR_DB_MIGRATE=verify` explicitly; every other
-value comes from the platform environment.
+API image (pinned `node:22.23.1-bookworm-slim`, only `api/package.json` runtime
+dependencies, no SQLite volume). It sets `COLOR_API_HOST=0.0.0.0` and
+`COLOR_DB_BACKEND=none`; every other value comes from the platform environment.
+Set `COLOR_DB_BACKEND=postgres` plus `DATABASE_URL` (and `COLOR_DB_MIGRATE`) to
+run the durable profile store instead.
 
 ## Calibration model
 
@@ -77,7 +94,7 @@ All `/v1/*` routes require `Authorization: Bearer <COLOR_API_KEY>`.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/health` | Liveness + queue stats (no auth, never blocked by image work) |
-| GET | `/ready` | Readiness: pings the durable store (no auth) |
+| GET | `/ready` | Readiness (no auth): pings the durable store, or reports `persistence: "disabled"` when stateless |
 | POST | `/v1/calibrations` | Create profile + revision 1 |
 | GET | `/v1/calibrations?limit=50` | List profiles with revision metadata |
 | GET | `/v1/calibrations/:id` | Profile + revision summaries |
@@ -176,7 +193,7 @@ INVALID_REQUEST`.
   including the engine's identity fallback, which is refused with `422` — but
   do not certify colour accuracy.
 
-## PostgreSQL storage (deployed)
+## PostgreSQL storage (optional durable mode)
 
 The API container is stateless; durable calibration data lives in a dedicated
 PostgreSQL database and role. `api/pg/pgStore.ts` implements the same
